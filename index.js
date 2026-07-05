@@ -11,7 +11,7 @@ import WebSocket from "ws";
 try {
   for (const line of readFileSync(".env", "utf8").split("\n")) {
     const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2];
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
   }
 } catch {
   // no .env — fine, the key may come from the environment directly
@@ -30,6 +30,7 @@ const BACKOFF_MAX_MS = 30_000;
 const EMPTY_LOG_INTERVAL_MS = 60_000;
 
 let backoffMs = BACKOFF_MIN_MS;
+let reconnectTimer = null;
 let shuttingDown = false;
 let lastSnapshotEmpty = false;
 let lastEmptyLogAt = 0;
@@ -85,22 +86,27 @@ function printSnapshot(opps) {
   }
 }
 
+// Single-flight: 'error' + 'close' (or 'unexpected-response' + 'close') can
+// both fire for one failed connection — only one reconnect may be pending.
 function scheduleReconnect(why) {
-  if (shuttingDown) return;
+  if (shuttingDown || reconnectTimer) return;
   console.log(`[${ts()}] ${why} — reconnecting in ${backoffMs / 1000}s`);
-  setTimeout(connect, backoffMs);
+  reconnectTimer = setTimeout(connect, backoffMs);
   backoffMs = Math.min(backoffMs * 2, BACKOFF_MAX_MS);
 }
 
 function connect() {
+  reconnectTimer = null;
   ws = new WebSocket(`${WS_URL}?key=${encodeURIComponent(API_KEY)}`);
 
   ws.on("open", () => {
-    backoffMs = BACKOFF_MIN_MS;
     console.log(`[${ts()}] connected — waiting for opportunities…`);
   });
 
   ws.on("message", (data) => {
+    // Reset backoff only once data flows, so a connect-then-instant-drop
+    // loop still backs off instead of hammering the server every second.
+    backoffMs = BACKOFF_MIN_MS;
     let opps;
     try {
       opps = JSON.parse(data);
@@ -109,9 +115,12 @@ function connect() {
       return;
     }
     if (Array.isArray(opps)) printSnapshot(opps);
+    else console.error(`[${ts()}] unexpected message from server: ${data}`);
   });
 
   // A rejected handshake (bad key) is fatal — don't retry forever.
+  // With this listener registered, ws leaves the request to us: drain the
+  // response so its socket is released.
   ws.on("unexpected-response", (_req, res) => {
     if (res.statusCode === 401 || res.statusCode === 403) {
       console.error(
@@ -120,6 +129,7 @@ function connect() {
       );
       process.exit(1);
     }
+    res.resume();
     scheduleReconnect(`unexpected response (HTTP ${res.statusCode})`);
   });
 

@@ -25,6 +25,9 @@ npm install
 npm start
 ```
 
+Run it from the repo root — `.env` is read from the current directory (a plain
+`ARBIFY_API_KEY=… node index.js` works from anywhere).
+
 ## Getting an API key
 
 Mint one at **<https://app.arbify.io/apikeys.html>**.
