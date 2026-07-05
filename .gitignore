@@ -1,0 +1,5 @@
+.env
+node_modules/
+
+# local working notes, not part of the sample
+arbify-sample-consumer-brief.md

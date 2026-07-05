@@ -1,0 +1,17 @@
+{
+  "name": "arbify-feed-sample",
+  "version": "1.0.0",
+  "description": "Reference consumer for the Arbify live opportunities WebSocket feed — prints each opportunity to the console",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
